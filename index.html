@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cadastro de Usuários com Avatar (CRUD)</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <h1>Cadastro de Usuários (2º INFO) - CRUD Completo</h1>
+    </header>
+
+    <main>
+        <section id="cadastro-form-container">
+            <h2>Cadastrar Novo Usuário</h2>
+            <form id="cadastroForm">
+                <label for="nome">Nome:</label>
+                <input type="text" id="nome" name="nome" required>
+                
+                <label for="email">E-mail:</label>
+                <input type="email" id="email" name="email" required>
+                
+                <label for="avatar">Foto de Perfil (Avatar):</label>
+                <input type="file" id="avatar" name="avatar" accept="image/*">
+                
+                <button type="submit">Cadastrar</button>
+                <p id="mensagem" class="hidden"></p>
+            </form>
+        </section>
+
+        <section id="listagem-container">
+            <h2>Usuários Cadastrados</h2>
+            <div id="usuarios-listagem">
+                <p>Carregando usuários...</p>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>&copy; Atividade em Grupo - 2º INFO</p>
+    </footer>
+
+    <div id="editModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button" onclick="fecharModal()">&times;</span>
+            <h2>Editar Usuário</h2>
+            
+            <form id="edicaoForm">
+                <input type="hidden" id="edit_id" name="id"> 
+                
+                <label for="edit_nome">Nome:</label>
+                <input type="text" id="edit_nome" name="nome" required>
+                
+                <label for="edit_email">E-mail:</label>
+                <input type="email" id="edit_email" name="email" required>
+                
+                <label for="edit_avatar">Alterar Foto de Perfil (Opcional):</label>
+                <input type="file" id="edit_avatar" name="avatar" accept="image/*">
+                <p class="current-avatar-info">Avatar atual: <span id="current_avatar_name"></span></p>
+
+                <button type="submit" id="btnSalvarEdicao">Salvar Alterações</button>
+                <p id="edit_mensagem" class="hidden"></p>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Função para exibir mensagens de status em qualquer formulário
+        function exibirMensagem(texto, sucesso = true, elementoId = 'mensagem') {
+            const mensagem = document.getElementById(elementoId);
+            mensagem.textContent = texto;
+            mensagem.className = sucesso ? 'success' : 'error';
+            mensagem.classList.remove('hidden');
+            setTimeout(() => {
+                mensagem.classList.add('hidden');
+            }, 5000); 
+        }
+        
+        // -----------------------------------------------------------
+        // FUNÇÕES DE MODAL
+        // -----------------------------------------------------------
+        const editModal = document.getElementById('editModal');
+
+        function abrirModal() {
+            editModal.style.display = 'block';
+        }
+
+        function fecharModal() {
+            editModal.style.display = 'none';
+            // Limpa a mensagem do modal
+            const msg = document.getElementById('edit_mensagem');
+            msg.classList.add('hidden');
+            msg.textContent = '';
+            // Limpa o campo de arquivo, se houver
+            document.getElementById('edit_avatar').value = ''; 
+        }
+
+        // Fechar o modal clicando fora
+        window.onclick = function(event) {
+            if (event.target == editModal) {
+                fecharModal();
+            }
+        }
+        
+        // -----------------------------------------------------------
+        // FUNÇÃO DE EXCLUSÃO (DELETE)
+        // -----------------------------------------------------------
+        async function excluirUsuario(id) {
+            if (!confirm(`Tem certeza que deseja excluir o usuário ID: ${id}? Esta ação é irreversível.`)) {
+                return;
+            }
+
+            try {
+                // Envia a requisição DELETE para 'excluir_usuario.php' com o ID na URL
+                const response = await fetch(`excluir_usuario.php?id=${id}`, {
+                    method: 'DELETE' 
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    // Exibe a mensagem no formulário principal para destaque
+                    exibirMensagem(data.message, true, 'mensagem'); 
+                    carregarUsuarios(); // Atualiza a listagem
+                } else {
+                    exibirMensagem(data.message, false, 'mensagem');
+                }
+
+            } catch (error) {
+                exibirMensagem('Erro ao se comunicar com o servidor para exclusão.', false, 'mensagem');
+                console.error('Erro de exclusão:', error);
+            }
+        }
+
+
+        // -----------------------------------------------------------
+        // FUNÇÃO PARA PREENCHER O FORMULÁRIO DE EDIÇÃO (UPDATE - Carregamento)
+        // -----------------------------------------------------------
+        async function editarUsuario(id) {
+            // 1. Abre o modal
+            abrirModal();
+            
+            // 2. Busca os dados do usuário específico (reutilizando listar_usuarios.php)
+            try {
+                const response = await fetch('listar_usuarios.php');
+                const usuarios = await response.json();
+                
+                // Encontra o usuário pelo ID
+                const usuario = usuarios.find(u => u.id == id);
+
+                if (usuario) {
+                    // 3. Preenche o formulário do modal
+                    document.getElementById('edit_id').value = usuario.id;
+                    document.getElementById('edit_nome').value = usuario.nome;
+                    document.getElementById('edit_email').value = usuario.email;
+
+                    // Informa qual o avatar atual
+                    const avatarName = usuario.avatar ? usuario.avatar.split('/').pop() : 'Nenhum';
+                    document.getElementById('current_avatar_name').textContent = avatarName;
+                } else {
+                    exibirMensagem('Usuário não encontrado.', false, 'mensagem');
+                    fecharModal();
+                }
+
+            } catch (error) {
+                exibirMensagem('Erro ao carregar dados para edição.', false, 'mensagem');
+                console.error('Erro de edição:', error);
+                fecharModal();
+            }
+        }
+
+
+        // -----------------------------------------------------------
+        // FUNÇÃO PARA CARREGAR LISTAGEM DE USUÁRIOS (READ)
+        // -----------------------------------------------------------
+        async function carregarUsuarios() {
+            const listagemDiv = document.getElementById('usuarios-listagem');
+            listagemDiv.innerHTML = '<p>Atualizando lista...</p>'; 
+
+            try {
+                const response = await fetch('listar_usuarios.php');
+                const usuarios = await response.json();
+
+                listagemDiv.innerHTML = ''; 
+
+                if (usuarios.length === 0) {
+                    listagemDiv.innerHTML = '<p>Nenhum usuário cadastrado ainda.</p>';
+                    return;
+                }
+
+                // Cria o DOM para cada usuário
+                usuarios.forEach(usuario => {
+                    const usuarioDiv = document.createElement('div');
+                    usuarioDiv.classList.add('usuario-card');
+
+                    // Se não tiver avatar, usa um caminho padrão (você deve criar uploads/default_avatar.png)
+                    const avatarPath = usuario.avatar ? usuario.avatar : 'uploads/default_avatar.png'; 
+                    
+                    // Adiciona o botão de Excluir e Editar
+                    usuarioDiv.innerHTML = `
+                        <div class="avatar-container">
+                            <img src="${avatarPath}" alt="Avatar de ${usuario.nome}">
+                        </div>
+                        <div class="usuario-info">
+                            <h3>${usuario.nome}</h3>
+                            <p>${usuario.email}</p>
+                            <small>ID: ${usuario.id}</small>
+                        </div>
+                        <div class="usuario-actions">
+                            <button onclick="editarUsuario(${usuario.id})" class="btn-edit">Editar</button>
+                            <button onclick="excluirUsuario(${usuario.id})" class="btn-delete">Excluir</button>
+                        </div>
+                    `;
+                    listagemDiv.appendChild(usuarioDiv);
+                });
+
+            } catch (error) {
+                listagemDiv.innerHTML = '<p class="error">Erro ao carregar a lista de usuários.</p>';
+                console.error('Erro no Fetch:', error);
+            }
+        }
+
+        // -----------------------------------------------------------
+        // Processamento do Formulário de Cadastro (CREATE)
+        // -----------------------------------------------------------
+        document.getElementById('cadastroForm').addEventListener('submit', async (e) => {
+            e.preventDefault(); 
+            
+            const form = e.target;
+            const formData = new FormData(form);
+
+            document.querySelector('#cadastroForm button[type="submit"]').disabled = true;
+            document.querySelector('#cadastroForm button[type="submit"]').textContent = 'Enviando...';
+
+            try {
+                const response = await fetch('inserir_usuario.php', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    exibirMensagem(data.message, true, 'mensagem');
+                    form.reset(); 
+                    carregarUsuarios();
+                } else {
+                    exibirMensagem(data.message, false, 'mensagem');
+                }
+
+            } catch (error) {
+                exibirMensagem('Erro de conexão com o servidor.', false, 'mensagem');
+                console.error('Erro no envio do formulário:', error);
+
+            } finally {
+                document.querySelector('#cadastroForm button[type="submit"]').disabled = false;
+                document.querySelector('#cadastroForm button[type="submit"]').textContent = 'Cadastrar';
+            }
+        });
+
+
+        // -----------------------------------------------------------
+        // Processamento do Formulário de Edição (UPDATE - Envio)
+        // -----------------------------------------------------------
+        document.getElementById('edicaoForm').addEventListener('submit', async (e) => {
+            e.preventDefault(); 
+            
+            const form = e.target;
+            const formData = new FormData(form);
+
+            const btn = document.getElementById('btnSalvarEdicao');
+            const msg = document.getElementById('edit_mensagem');
+            
+            btn.disabled = true;
+            btn.textContent = 'Salvando...';
+            msg.classList.remove('hidden');
+            msg.className = 'success';
+            msg.textContent = 'Processando...';
+
+            try {
+                const response = await fetch('atualizar_usuario.php', {
+                    method: 'POST', 
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    msg.className = 'success';
+                    msg.textContent = data.message;
+                    carregarUsuarios(); 
+
+                    setTimeout(fecharModal, 1500); 
+                } else {
+                    msg.className = 'error';
+                    msg.textContent = data.message;
+                }
+
+            } catch (error) {
+                msg.className = 'error';
+                msg.textContent = 'Erro de conexão ao tentar salvar.';
+                console.error('Erro no envio do formulário de edição:', error);
+
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Salvar Alterações';
+            }
+        });
+
+
+        // Carrega a lista de usuários ao iniciar a página
+        document.addEventListener('DOMContentLoaded', carregarUsuarios);
+
+    </script>
+</body>
+</html>
